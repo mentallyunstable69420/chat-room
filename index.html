@@ -309,7 +309,7 @@ let roomActivityTimer=null;
 let reconnectTimer=null;
 let devToken=localStorage.getItem("chat_dev_token")||"";
 let devUnlocked=!!devToken;
-let sessionDevAccess=false;
+let sessionDevAccess=(()=>{try{return JSON.parse(atob(devToken)).kind==="persistent-dev"}catch{return false}})();
 if(devUnlocked)document.body.classList.add("dev-on");
 
 const messagesElement=document.getElementById("messages");
@@ -437,8 +437,9 @@ function connect(){
       if(data.type==="dev_permission"){
         if(data.granted){
           sessionDevAccess=true;
-          devToken=btoa(JSON.stringify({kind:"session-dev",sessionId:data.sessionId,token:data.token,room:data.room||currentRoom}));
+          devToken=btoa(JSON.stringify({kind:"persistent-dev",token:data.token}));
           devUnlocked=true;
+          localStorage.setItem("chat_dev_token",devToken);
           document.body.classList.add("dev-on");
           updateProfile();
           showAnnouncement("Developer permissions granted for this session.");
@@ -446,6 +447,7 @@ function connect(){
           sessionDevAccess=false;
           devToken="";
           devUnlocked=false;
+          localStorage.removeItem("chat_dev_token");
           document.body.classList.remove("dev-on");
           updateProfile();
           closeDevMenu();
