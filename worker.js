@@ -77,7 +77,7 @@ export default {
     if (url.pathname === "/api/dev/users") {
       const roomCode = cleanRoomCode(url.searchParams.get("room")) || "general";
       const room = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(roomCode));
-      if (!await isDevRequest(request, room)) {
+      if (!await isDevRequest(request, room, env)) {
         return withCors(json({ error: "Unauthorized." }, 401), request);
       }
       return withCors(await room.fetch(new Request("https://internal/dev/users")), request);
@@ -97,7 +97,7 @@ export default {
       const action = String(body.action || "");
       const roomCode = cleanRoomCode(body.room) || "general";
       const authRoom = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(roomCode));
-      if (!await isDevRequest(request, authRoom)) {
+      if (!await isDevRequest(request, authRoom, env)) {
         return withCors(json({ error: "Unauthorized." }, 401), request);
       }
 
@@ -1125,11 +1125,10 @@ export class ChatRoom extends DurableObject {
   async checkDevSession(url) {
     const sessionId = url.searchParams.get("sessionId") || "";
     const token = url.searchParams.get("token") || "";
-    const valid = [...this.sessions.values()].some(session =>
-      session.sessionId === sessionId &&
-      session.isDev === true &&
-      session.devSessionToken === token
-    );
+    const valid = [...this.ctx.getWebSockets()].some(ws => {
+      const session = this.getSession(ws);
+      return session && session.sessionId === sessionId && session.isDev === true && session.devSessionToken === token;
+    });
     return json({ valid });
   }
 
@@ -1189,7 +1188,7 @@ export class ChatRoom extends DurableObject {
         session.isDev = true;
         session.devSessionToken = crypto.randomUUID();
         ws.serializeAttachment(session);
-        this.send(ws, { type: "dev_permission", granted: true, sessionId: session.sessionId, token: session.devSessionToken });
+        this.send(ws, { type: "dev_permission", granted: true, sessionId: session.sessionId, token: session.devSessionToken, room: session.room });
       } else {
         session.isDev = false;
         session.devSessionToken = "";
@@ -1713,7 +1712,7 @@ function isDevToken(token) {
   }
 }
 
-async function isDevRequest(request, room) {
+async function isDevRequest(request, room, env) {
   const header = request.headers.get("Authorization") || "";
   if (!header.startsWith("Bearer ")) return false;
   const token = header.slice(7).trim();
@@ -1721,7 +1720,10 @@ async function isDevRequest(request, room) {
   try {
     const data = JSON.parse(atob(token));
     if (!data || data.kind !== "session-dev" || !data.sessionId || !data.token) return false;
-    const response = await room.fetch(new Request(
+    const authRoom = data.room
+      ? env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(cleanRoomCode(data.room)))
+      : room;
+    const response = await authRoom.fetch(new Request(
       "https://internal/dev/auth?sessionId=" + encodeURIComponent(data.sessionId) +
       "&token=" + encodeURIComponent(data.token)
     ));
