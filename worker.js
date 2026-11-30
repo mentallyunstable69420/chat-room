@@ -189,13 +189,35 @@ export default {
         }
       }
 
-      // IMPORTANT:
-      // Pass the ORIGINAL WebSocket request.
       const room = env.CHAT_ROOM.get(
         env.CHAT_ROOM.idFromName(roomCode)
       );
 
-      return room.fetch(request);
+      const devToken = url.searchParams.get("devToken") || "";
+      let verifiedDev = isDevToken(devToken);
+
+      if (!verifiedDev && devToken) {
+        try {
+          const decoded = JSON.parse(atob(devToken));
+          if (decoded?.kind === "persistent-dev" && decoded.token) {
+            const lobby = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName("__ROOM_LOBBY__"));
+            const check = await lobby.fetch(new Request(
+              "https://internal/dev/validate-token?token=" + encodeURIComponent(decoded.token)
+            ));
+            verifiedDev = (await check.json()).valid === true;
+          } else if (decoded?.kind === "session-dev") {
+            verifiedDev = await isDevRequest(new Request("https://internal/dev/check", {
+              headers: { "Authorization": "Bearer " + devToken }
+            }), room, env);
+          }
+        } catch {}
+      }
+
+      if (verifiedDev) url.searchParams.set("verifiedDev", "1");
+      else url.searchParams.delete("verifiedDev");
+
+      // Forward the validated URL; the Durable Object never trusts a client-supplied DEV flag.
+      return room.fetch(new Request(url.toString(), request));
     }
 
     return env.ASSETS.fetch(request);
@@ -446,6 +468,18 @@ export class ChatRoom extends DurableObject {
       return this.checkDevSession(url);
     }
 
+    if (url.pathname === "/dev/grant-token" && request.method === "POST") {
+      return this.updateDevGrantToken(request, true);
+    }
+
+    if (url.pathname === "/dev/revoke-token" && request.method === "POST") {
+      return this.updateDevGrantToken(request, false);
+    }
+
+    if (url.pathname === "/dev/validate-token") {
+      return this.validateDevGrantToken(url);
+    }
+
     if (url.pathname === "/dev/action") {
       return this.devAction(request);
     }
@@ -480,7 +514,7 @@ export class ChatRoom extends DurableObject {
       url.searchParams.get("devToken") || "";
 
     const isDev =
-      url.searchParams.get("dev") === "1" ||
+      url.searchParams.get("verifiedDev") === "1" ||
       isDevToken(devToken);
 
     /*
@@ -1132,6 +1166,28 @@ export class ChatRoom extends DurableObject {
     return json({ valid });
   }
 
+  async updateDevGrantToken(request, grant) {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+    const token = String(body.token || "");
+    if (!token || token.length > 200) return json({ error: "Invalid token." }, 400);
+    let tokens = await this.ctx.storage.get("devGrantTokens");
+    if (!Array.isArray(tokens)) tokens = [];
+    if (grant) {
+      if (!tokens.includes(token)) tokens.push(token);
+    } else {
+      tokens = tokens.filter(item => item !== token);
+    }
+    await this.ctx.storage.put("devGrantTokens", tokens);
+    return json({ success: true });
+  }
+
+  async validateDevGrantToken(url) {
+    const token = url.searchParams.get("token") || "";
+    const tokens = await this.ctx.storage.get("devGrantTokens");
+    return json({ valid: Array.isArray(tokens) && tokens.includes(token) });
+  }
+
   async getDevUsers() {
     const users = [];
 
@@ -1184,14 +1240,31 @@ export class ChatRoom extends DurableObject {
       if (!target) return json({ error: "That user is no longer online in this room." }, 404);
       const { ws, session } = target;
       this.sessions.set(ws, session);
+      const lobby = this.env.CHAT_ROOM.get(this.env.CHAT_ROOM.idFromName("__ROOM_LOBBY__"));
       if (action === "grant-dev") {
+        const persistentToken = crypto.randomUUID();
+        const stored = await lobby.fetch(new Request("https://internal/dev/grant-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: persistentToken })
+        }));
+        if (!stored.ok) return json({ error: "Could not save DEV permission." }, 500);
         session.isDev = true;
         session.devSessionToken = crypto.randomUUID();
+        session.devGrantToken = persistentToken;
         ws.serializeAttachment(session);
-        this.send(ws, { type: "dev_permission", granted: true, sessionId: session.sessionId, token: session.devSessionToken, room: session.room });
+        this.send(ws, { type: "dev_permission", granted: true, sessionId: session.sessionId, token: persistentToken, room: session.room });
       } else {
+        if (session.devGrantToken) {
+          await lobby.fetch(new Request("https://internal/dev/revoke-token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: session.devGrantToken })
+          }));
+        }
         session.isDev = false;
         session.devSessionToken = "";
+        session.devGrantToken = "";
         ws.serializeAttachment(session);
         this.send(ws, { type: "dev_permission", granted: false });
       }
@@ -1719,6 +1792,13 @@ async function isDevRequest(request, room, env) {
   if (isDevToken(token)) return true;
   try {
     const data = JSON.parse(atob(token));
+    if (data?.kind === "persistent-dev" && data.token) {
+      const lobby = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName("__ROOM_LOBBY__"));
+      const response = await lobby.fetch(new Request(
+        "https://internal/dev/validate-token?token=" + encodeURIComponent(data.token)
+      ));
+      return (await response.json()).valid === true;
+    }
     if (!data || data.kind !== "session-dev" || !data.sessionId || !data.token) return false;
     const authRoom = data.room
       ? env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(cleanRoomCode(data.room)))
