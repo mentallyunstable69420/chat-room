@@ -77,6 +77,9 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 .gif-result{padding:3px;min-width:0}
 .gif-result img{display:block;width:100%;height:85px;object-fit:cover;border-radius:5px}
 .gif-note{font-size:12px;color:var(--muted)}
+.gif-search-row{display:flex;gap:7px;margin:9px 0}
+.gif-search-row input{flex:1;min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:9px}
+.gif-search-row button{background:var(--accent);color:#fff;border:0;border-radius:7px;padding:8px 12px}
 .message-gif{display:block;max-width:min(280px,100%);max-height:220px;border-radius:9px;margin-top:5px}
 .message-input{flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:12px;outline:none}
 .message-input:focus{border-color:var(--accent)}
@@ -159,7 +162,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 <div class="messages" id="messages" title="3am"></div>
 <div class="input-area" title="nobody knows">
   <div id="emojiPicker" class="emoji-picker hidden" aria-label="Choose an emoji"><button onclick="insertEmoji('😀')">😀</button><button onclick="insertEmoji('😂')">😂</button><button onclick="insertEmoji('🥲')">🥲</button><button onclick="insertEmoji('😭')">😭</button><button onclick="insertEmoji('❤️')">❤️</button><button onclick="insertEmoji('🖤')">🖤</button><button onclick="insertEmoji('💚')">💚</button><button onclick="insertEmoji('✨')">✨</button><button onclick="insertEmoji('🔥')">🔥</button><button onclick="insertEmoji('👍')">👍</button><button onclick="insertEmoji('👀')">👀</button><button onclick="insertEmoji('💀')">💀</button><button onclick="insertEmoji('🙏')">🙏</button><button onclick="insertEmoji('🎉')">🎉</button><button onclick="insertEmoji('😎')">😎</button><button onclick="insertEmoji('🤔')">🤔</button><button onclick="insertEmoji('🙃')">🙃</button><button onclick="insertEmoji('⭐')">⭐</button></div>
-  <div id="gifPicker" class="gif-picker hidden"><strong>GIFs · GifSnap</strong><div class="gif-note">Choose a topic to browse GIFs.</div><div class="gif-topics"><button onclick="searchSafeGifs('celebration')">🎉 Celebration</button><button onclick="searchSafeGifs('cute animals')">🐾 Animals</button><button onclick="searchSafeGifs('sports')">🏈 Sports</button><button onclick="searchSafeGifs('funny reaction')">😂 Reactions</button><button onclick="searchSafeGifs('thumbs up')">👍 Thumbs up</button><button onclick="searchSafeGifs('congratulations')">⭐ Congrats</button></div><div id="gifStatus" class="gif-note">Pick a topic to load GIFs.</div><div id="gifResults" class="gif-results"></div></div>
+  <div id="gifPicker" class="gif-picker hidden"><strong>GIFs · GifSnap</strong><div class="gif-note">Search GIFs or choose a topic. Some searches are blocked to keep the picker more appropriate.</div><div class="gif-search-row"><input id="gifSearchInput" type="search" maxlength="60" placeholder="Search GIFs…" autocomplete="off"><button type="button" onclick="searchGifInput()">Search</button></div><div class="gif-topics"><button onclick="searchSafeGifs('celebration')">🎉 Celebration</button><button onclick="searchSafeGifs('cute animals')">🐾 Animals</button><button onclick="searchSafeGifs('sports')">🏈 Sports</button><button onclick="searchSafeGifs('funny reaction')">😂 Reactions</button><button onclick="searchSafeGifs('thumbs up')">👍 Thumbs up</button><button onclick="searchSafeGifs('congratulations')">⭐ Congrats</button></div><div id="gifStatus" class="gif-note">Pick a topic to load GIFs.</div><div id="gifResults" class="gif-results"></div></div>
   <div class="input-row">
     <button type="button" class="emoji-button" onclick="toggleEmojiPicker()" title="Add emoji">😀</button>
     <button type="button" class="emoji-button" onclick="toggleGifPicker()" title="Choose a GIF">GIF</button>
@@ -634,9 +637,12 @@ document.getElementById("dmInput").addEventListener("keydown",e=>{if(e.key==="En
 
 function toggleEmojiPicker(){document.getElementById("emojiPicker").classList.toggle("hidden")}
 function toggleGifPicker(){document.getElementById("gifPicker").classList.toggle("hidden");document.getElementById("emojiPicker").classList.add("hidden")}
+function searchGifInput(){const field=document.getElementById("gifSearchInput");if(field)searchSafeGifs(field.value)}
+document.getElementById("gifSearchInput").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();searchGifInput()}});
 async function searchSafeGifs(topic){
-  const allowed=["celebration","cute animals","sports","funny reaction","thumbs up","congratulations"];
-  if(!allowed.includes(topic))return;
+  const query=String(topic||"").trim().slice(0,60);
+  const blocked=/(porn|porno|sex|sexy|nude|nsfw|fetish|erotic|gore|gory|self.?harm|suicide|weapon|gun|drug|weed|cocaine|meth|alcohol|drunk)/i;
+  if(!query||blocked.test(query)){document.getElementById("gifStatus").textContent="That search term is not allowed. Try a different search.";return;}
   const status=document.getElementById("gifStatus"),results=document.getElementById("gifResults");
   status.textContent="Loading GIFs…";results.innerHTML="";
   try{
