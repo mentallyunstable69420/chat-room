@@ -744,9 +744,9 @@ async function devLogin(){
 }
 function closeDevMenu(){document.getElementById("devModal").classList.add("hidden")}
 async function devAction(action,extra={}){
-  if(!devToken){alert("Developer access is locked.");return null}
+  if(!devToken&&!window.chatSessionId){alert("Developer access is locked.");return null}
   try{
-    const res=await fetch(API_BASE+"/api/dev/action",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+devToken},body:JSON.stringify({action,room:currentRoom,...extra})});
+    const res=await fetch(API_BASE+"/api/dev/action",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+devToken},body:JSON.stringify({action,room:currentRoom,sessionId:window.chatSessionId||"",...extra})});
     const data=await res.json();
     if(!res.ok){alert(data.error||"Developer action failed.");return null}
     if(data.success===false){alert(data.error||"Developer action failed.");return null}
@@ -785,7 +785,7 @@ async function devDeleteCurrentRoom(){
 async function refreshDevUsers(){
   const box=document.getElementById("devUsers");box.textContent="Loading...";
   try{
-    const res=await fetch(API_BASE+"/api/dev/users?room="+encodeURIComponent(currentRoom),{headers:{"Authorization":"Bearer "+devToken}});
+    const res=await fetch(API_BASE+"/api/dev/users?room="+encodeURIComponent(currentRoom)+"&sessionId="+encodeURIComponent(window.chatSessionId||""),{headers:{"Authorization":"Bearer "+devToken}});
     const data=await res.json();
     if(!res.ok){box.textContent=data.error||"Could not load users.";return}
     if(!data.users?.length){box.textContent="Nobody is connected.";return}
