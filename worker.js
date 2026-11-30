@@ -77,7 +77,15 @@ export default {
     if (url.pathname === "/api/dev/users") {
       const roomCode = cleanRoomCode(url.searchParams.get("room")) || "general";
       const room = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(roomCode));
-      if (!await isDevRequest(request, room, env)) {
+      const sessionId = url.searchParams.get("sessionId") || "";
+      let sessionVerified = false;
+      if (sessionId) {
+        try {
+          const check = await room.fetch(new Request("https://internal/dev/session?sessionId=" + encodeURIComponent(sessionId)));
+          sessionVerified = (await check.json()).valid === true;
+        } catch {}
+      }
+      if (!sessionVerified && !await isDevRequest(request, room, env)) {
         return withCors(json({ error: "Unauthorized." }, 401), request);
       }
       return withCors(await room.fetch(new Request("https://internal/dev/users")), request);
@@ -97,7 +105,14 @@ export default {
       const action = String(body.action || "");
       const roomCode = cleanRoomCode(body.room) || "general";
       const authRoom = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(roomCode));
-      if (!await isDevRequest(request, authRoom, env)) {
+      let sessionVerified = false;
+      if (body.sessionId) {
+        try {
+          const check = await authRoom.fetch(new Request("https://internal/dev/session?sessionId=" + encodeURIComponent(String(body.sessionId))));
+          sessionVerified = (await check.json()).valid === true;
+        } catch {}
+      }
+      if (!sessionVerified && !await isDevRequest(request, authRoom, env)) {
         return withCors(json({ error: "Unauthorized." }, 401), request);
       }
 
@@ -466,6 +481,15 @@ export class ChatRoom extends DurableObject {
 
     if (url.pathname === "/dev/auth") {
       return this.checkDevSession(url);
+    }
+
+    if (url.pathname === "/dev/session") {
+      const sessionId = url.searchParams.get("sessionId") || "";
+      const valid = [...this.ctx.getWebSockets()].some(ws => {
+        const session = this.getSession(ws);
+        return session && session.sessionId === sessionId && session.isDev === true;
+      });
+      return json({ valid });
     }
 
     if (url.pathname === "/dev/grant-token" && request.method === "POST") {
