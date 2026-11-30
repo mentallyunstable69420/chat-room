@@ -437,7 +437,7 @@ function connect(){
       if(data.type==="dev_permission"){
         if(data.granted){
           sessionDevAccess=true;
-          devToken=btoa(JSON.stringify({kind:"session-dev",sessionId:data.sessionId,token:data.token}));
+          devToken=btoa(JSON.stringify({kind:"session-dev",sessionId:data.sessionId,token:data.token,room:data.room||currentRoom}));
           devUnlocked=true;
           document.body.classList.add("dev-on");
           updateProfile();
