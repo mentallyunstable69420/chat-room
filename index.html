@@ -70,6 +70,14 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 .empty{text-align:center;color:var(--muted);margin-top:80px}
 .input-area{padding:15px;border-top:1px solid var(--border);background:var(--panel)}
 .input-row{display:flex;gap:8px}.emoji-button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:0 13px;font-size:20px}.emoji-picker{display:flex;flex-wrap:wrap;gap:5px;padding:9px;margin-bottom:8px;background:var(--bg);border:1px solid var(--border);border-radius:8px}.emoji-picker button{background:var(--panel2);border:0;border-radius:6px;padding:6px;font-size:20px;color:var(--text)}.emoji-picker button:hover{background:var(--accent)}
+.gif-picker{padding:10px;margin-bottom:8px;background:var(--bg);border:1px solid var(--border);border-radius:9px}
+.gif-topics{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.gif-topics button,.gif-result{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:7px;cursor:pointer}
+.gif-results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;max-height:240px;overflow:auto}
+.gif-result{padding:3px;min-width:0}
+.gif-result img{display:block;width:100%;height:85px;object-fit:cover;border-radius:5px}
+.gif-note{font-size:12px;color:var(--muted)}
+.message-gif{display:block;max-width:min(280px,100%);max-height:220px;border-radius:9px;margin-top:5px}
 .message-input{flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:12px;outline:none}
 .message-input:focus{border-color:var(--accent)}
 .send-button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:0 20px;font-weight:bold}
@@ -151,8 +159,10 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 <div class="messages" id="messages" title="3am"></div>
 <div class="input-area" title="nobody knows">
   <div id="emojiPicker" class="emoji-picker hidden" aria-label="Choose an emoji"><button onclick="insertEmoji('😀')">😀</button><button onclick="insertEmoji('😂')">😂</button><button onclick="insertEmoji('🥲')">🥲</button><button onclick="insertEmoji('😭')">😭</button><button onclick="insertEmoji('❤️')">❤️</button><button onclick="insertEmoji('🖤')">🖤</button><button onclick="insertEmoji('💚')">💚</button><button onclick="insertEmoji('✨')">✨</button><button onclick="insertEmoji('🔥')">🔥</button><button onclick="insertEmoji('👍')">👍</button><button onclick="insertEmoji('👀')">👀</button><button onclick="insertEmoji('💀')">💀</button><button onclick="insertEmoji('🙏')">🙏</button><button onclick="insertEmoji('🎉')">🎉</button><button onclick="insertEmoji('😎')">😎</button><button onclick="insertEmoji('🤔')">🤔</button><button onclick="insertEmoji('🙃')">🙃</button><button onclick="insertEmoji('⭐')">⭐</button></div>
+  <div id="gifPicker" class="gif-picker hidden"><strong>GIFs · GifSnap</strong><div class="gif-note">Choose a topic to browse GIFs.</div><div class="gif-topics"><button onclick="searchSafeGifs('celebration')">🎉 Celebration</button><button onclick="searchSafeGifs('cute animals')">🐾 Animals</button><button onclick="searchSafeGifs('sports')">🏈 Sports</button><button onclick="searchSafeGifs('funny reaction')">😂 Reactions</button><button onclick="searchSafeGifs('thumbs up')">👍 Thumbs up</button><button onclick="searchSafeGifs('congratulations')">⭐ Congrats</button></div><div id="gifStatus" class="gif-note">Pick a topic to load GIFs.</div><div id="gifResults" class="gif-results"></div></div>
   <div class="input-row">
     <button type="button" class="emoji-button" onclick="toggleEmojiPicker()" title="Add emoji">😀</button>
+    <button type="button" class="emoji-button" onclick="toggleGifPicker()" title="Choose a GIF">GIF</button>
     <input id="messageInput" class="message-input" placeholder="Message #general" autocomplete="off">
     <button class="send-button" onclick="sendMessage()">Send</button>
   </div>
@@ -520,7 +530,7 @@ function renderMessages(){
       <img class="message-avatar" src="${escapeAttribute(image)}" onerror="this.onerror=null;this.src=DEFAULT_AVATAR" alt="">
       <div class="message-content">
         <div class="message-top"><span class="message-user">${escapeHTML(msg.username)}</span>${isDevMessage?'<span class="dev-tag">DEV</span>':""}<span class="message-time">${time}</span>${msg.pinned?'<span>📌</span>':""}${msg.edited?'<span class="message-time">(edited)</span>':""}</div>
-        <div class="message-text">${escapeHTML(msg.text)}</div>
+        <div class="message-text">${(/^GIF: https:\/\//.test(msg.text))?'<img class="message-gif" src="'+escapeAttribute(msg.text.slice(5))+'" alt="GIF shared in chat" loading="lazy" referrerpolicy="no-referrer">':escapeHTML(msg.text)}</div>
         ${mine?`<div class="message-actions">
           <button onclick="editMessage('${escapeAttribute(msg.id)}')">Edit</button>
           <button onclick="deleteMessage('${escapeAttribute(msg.id)}')">Delete</button>
@@ -623,6 +633,30 @@ function receiveDirectMessage(data){
 document.getElementById("dmInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendDirectMessage()}});
 
 function toggleEmojiPicker(){document.getElementById("emojiPicker").classList.toggle("hidden")}
+function toggleGifPicker(){document.getElementById("gifPicker").classList.toggle("hidden");document.getElementById("emojiPicker").classList.add("hidden")}
+async function searchSafeGifs(topic){
+  const allowed=["celebration","cute animals","sports","funny reaction","thumbs up","congratulations"];
+  if(!allowed.includes(topic))return;
+  const status=document.getElementById("gifStatus"),results=document.getElementById("gifResults");
+  status.textContent="Loading GIFs…";results.innerHTML="";
+  try{
+    const url=new URL("https://gifsnap.com/api/v1/gifs/search");
+    url.searchParams.set("q",topic);url.searchParams.set("page","1");url.searchParams.set("limit","12");
+    const response=await fetch(url.toString());if(!response.ok)throw new Error("HTTP "+response.status);
+    const payload=await response.json(),gifs=Array.isArray(payload.data)?payload.data:[];
+    window.currentGifResults=gifs.filter(g=>g&&typeof g.url==="string"&&/^https:\/\//i.test(g.url));
+    if(!window.currentGifResults.length){status.textContent="No GIFs found for that topic.";return}
+    status.textContent="Tap a GIF to send it.";
+    results.innerHTML=window.currentGifResults.map((g,i)=>'<button type="button" class="gif-result" onclick="sendGif('+i+')"><img src="'+escapeAttribute(g.animated_preview&&g.animated_preview.url||g.url)+'" alt="GIF option" loading="lazy"></button>').join("");
+  }catch(error){console.error("GifSnap search failed",error);status.textContent="GIF search is temporarily unavailable. Try again later."}
+}
+function sendGif(index){
+  const gif=window.currentGifResults&&window.currentGifResults[index];
+  if(!gif||!/^https:\/\//i.test(gif.url))return;
+  if(!socket||socket.readyState!==WebSocket.OPEN){showAnnouncement("Chat is reconnecting. Try again when connected.");return}
+  socket.send(JSON.stringify({action:"message",text:"GIF: "+gif.url}));
+  document.getElementById("gifPicker").classList.add("hidden");
+}
 function insertEmoji(emoji){const start=messageInput.selectionStart??messageInput.value.length;const end=messageInput.selectionEnd??start;messageInput.value=messageInput.value.slice(0,start)+emoji+messageInput.value.slice(end);messageInput.focus();const pos=start+emoji.length;messageInput.setSelectionRange(pos,pos)}
 
 function renderRooms(){
