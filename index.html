@@ -69,7 +69,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 .message-actions button:hover{opacity:.8}
 .empty{text-align:center;color:var(--muted);margin-top:80px}
 .input-area{padding:15px;border-top:1px solid var(--border);background:var(--panel)}
-.input-row{display:flex;gap:8px}
+.input-row{display:flex;gap:8px}.emoji-button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:0 13px;font-size:20px}.emoji-picker{display:flex;flex-wrap:wrap;gap:5px;padding:9px;margin-bottom:8px;background:var(--bg);border:1px solid var(--border);border-radius:8px}.emoji-picker button{background:var(--panel2);border:0;border-radius:6px;padding:6px;font-size:20px;color:var(--text)}.emoji-picker button:hover{background:var(--accent)}
 .message-input{flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:12px;outline:none}
 .message-input:focus{border-color:var(--accent)}
 .send-button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:0 20px;font-weight:bold}
@@ -150,7 +150,9 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 <div class="general-warning" id="generalWarning" role="status">General chat doesn't work — use another room instead.</div>
 <div class="messages" id="messages" title="3am"></div>
 <div class="input-area" title="nobody knows">
+  <div id="emojiPicker" class="emoji-picker hidden" aria-label="Choose an emoji"><button onclick="insertEmoji('😀')">😀</button><button onclick="insertEmoji('😂')">😂</button><button onclick="insertEmoji('🥲')">🥲</button><button onclick="insertEmoji('😭')">😭</button><button onclick="insertEmoji('❤️')">❤️</button><button onclick="insertEmoji('🖤')">🖤</button><button onclick="insertEmoji('💚')">💚</button><button onclick="insertEmoji('✨')">✨</button><button onclick="insertEmoji('🔥')">🔥</button><button onclick="insertEmoji('👍')">👍</button><button onclick="insertEmoji('👀')">👀</button><button onclick="insertEmoji('💀')">💀</button><button onclick="insertEmoji('🙏')">🙏</button><button onclick="insertEmoji('🎉')">🎉</button><button onclick="insertEmoji('😎')">😎</button><button onclick="insertEmoji('🤔')">🤔</button><button onclick="insertEmoji('🙃')">🙃</button><button onclick="insertEmoji('⭐')">⭐</button></div>
   <div class="input-row">
+    <button type="button" class="emoji-button" onclick="toggleEmojiPicker()" title="Add emoji">😀</button>
     <input id="messageInput" class="message-input" placeholder="Message #general" autocomplete="off">
     <button class="send-button" onclick="sendMessage()">Send</button>
   </div>
@@ -309,6 +311,7 @@ let rooms=[{name:"General",code:"general"}];
 let unread={};
 let activeRoomCounts={};
 let roomActivityTimer=null;
+let knownMemberIds=null;
 let reconnectTimer=null;
 let devToken=localStorage.getItem("chat_dev_token")||"";
 let devUnlocked=!!devToken;
@@ -342,7 +345,7 @@ async function loadRooms(){
     renderRooms();
     await refreshRoomActivity();
     if(roomActivityTimer)clearInterval(roomActivityTimer);
-    roomActivityTimer=setInterval(refreshRoomActivity,12000);
+    roomActivityTimer=setInterval(refreshRoomActivity,5000);
   }catch(e){console.error(e)}
 }
 
@@ -354,6 +357,9 @@ async function refreshRoomActivity(){
     if(data.counts&&typeof data.counts==="object"){activeRoomCounts=data.counts;renderRooms()}
   }catch(e){console.error("Room activity refresh failed",e)}
 }
+
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshRoomActivity()});
+window.addEventListener("focus",refreshRoomActivity);
 
 function login(){
   const name=document.getElementById("nameInput").value.trim();
@@ -415,7 +421,7 @@ function connect(){
   if(devUnlocked&&devToken)params.set("devToken",devToken);
   socket=new WebSocket("wss://chat-room.bentley-vest.workers.dev/api/ws?"+params.toString());
 
-  socket.onopen=()=>setStatus(true,"Connected");
+  socket.onopen=()=>{setStatus(true,"Connected");refreshRoomActivity()};
   socket.onmessage=event=>{
     try{
       const data=JSON.parse(event.data);
@@ -434,7 +440,17 @@ function connect(){
         renderMessages();return;
       }
       if(data.type==="message_delete"||data.type==="delete"){messages=messages.filter(m=>m.id!==data.id);renderMessages();return}
-      if(data.type==="members"){members=data.members||[];renderMembers();if(!document.getElementById("peopleModal").classList.contains("hidden"))renderPeople();return}
+      if(data.type==="members"){
+        const nextMembers=data.members||[];
+        if(knownMemberIds!==null){
+          const previous=new Map(members.map(m=>[m.sessionId,m]));
+          const current=new Map(nextMembers.map(m=>[m.sessionId,m]));
+          for(const [id,person] of current){if(!previous.has(id)&&id!==window.chatSessionId)showAnnouncement(person.username+" joined the room 👋")}
+          for(const [id,person] of previous){if(!current.has(id)&&id!==window.chatSessionId)showAnnouncement(person.username+" left the room 👋")}
+        }
+        knownMemberIds=new Set(nextMembers.map(m=>m.sessionId));
+        members=nextMembers;renderMembers();if(!document.getElementById("peopleModal").classList.contains("hidden"))renderPeople();return
+      }
       if(data.type==="profile_updated"&&data.sessionId===window.chatSessionId){username=data.username||username;avatar=data.avatar||"";localStorage.setItem("chat_username",username);localStorage.setItem("chat_avatar",avatar);updateProfile();showAnnouncement("A developer updated your profile.");return}
       if(data.type==="dm_message"){receiveDirectMessage(data);return}
       if(data.type==="dev_permission"){
@@ -606,6 +622,9 @@ function receiveDirectMessage(data){
 }
 document.getElementById("dmInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendDirectMessage()}});
 
+function toggleEmojiPicker(){document.getElementById("emojiPicker").classList.toggle("hidden")}
+function insertEmoji(emoji){const start=messageInput.selectionStart??messageInput.value.length;const end=messageInput.selectionEnd??start;messageInput.value=messageInput.value.slice(0,start)+emoji+messageInput.value.slice(end);messageInput.focus();const pos=start+emoji.length;messageInput.setSelectionRange(pos,pos)}
+
 function renderRooms(){
   roomsElement.innerHTML=rooms.map(r=>{
     const count=Number(activeRoomCounts[r.code]||0);
@@ -616,7 +635,7 @@ function renderRooms(){
 function joinRoom(code){
   const room=rooms.find(r=>r.code===code);if(!room)return;
   if(code===currentRoom){unread[code]=0;renderRooms();return}
-  currentRoom=code;unread[code]=0;messages=[];members=[];
+  currentRoom=code;unread[code]=0;messages=[];members=[];knownMemberIds=null;
   const generalWarning=document.getElementById("generalWarning");
   if(generalWarning)generalWarning.classList.toggle("hidden",code!=="general");
   chatTitle.textContent="# "+room.name;messageInput.placeholder="Message #"+room.name;
