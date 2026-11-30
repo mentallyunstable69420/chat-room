@@ -744,6 +744,21 @@ async function devLogin(){
   }catch(e){err.textContent="Could not contact the server."}
 }
 function closeDevMenu(){document.getElementById("devModal").classList.add("hidden")}
+function invalidateDevAccess(message){
+  devToken="";
+  devUnlocked=false;
+  sessionDevAccess=false;
+  localStorage.removeItem("chat_dev_token");
+  document.body.classList.remove("dev-on");
+  closeDevMenu();
+  updateProfile();
+  const modal=document.getElementById("devLoginModal");
+  const error=document.getElementById("devLoginError");
+  error.textContent=message+" Enter your developer passkey to unlock it again.";
+  modal.classList.remove("hidden");
+  document.getElementById("devPasskeyInput").value="";
+  document.getElementById("devPasskeyInput").focus();
+}
 async function quitDevMode(){
   if(!window.chatSessionId){alert("Your chat session is still connecting. Try again in a moment.");return}
   if(!confirm("Quit Developer Mode? Your DEV permission will be removed from this session. You can enter the passkey again later."))return;
@@ -763,6 +778,10 @@ async function devAction(action,extra={}){
   try{
     const res=await fetch(API_BASE+"/api/dev/action",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+devToken},body:JSON.stringify({action,room:currentRoom,sessionId:window.chatSessionId||"",...extra})});
     const data=await res.json();
+    if(res.status===401){
+      invalidateDevAccess(data.error||"Developer access expired. Enter the passkey again.");
+      return null;
+    }
     if(!res.ok){alert(data.error||"Developer action failed.");return null}
     if(data.success===false){alert(data.error||"Developer action failed.");return null}
     return data;
@@ -802,6 +821,11 @@ async function refreshDevUsers(){
   try{
     const res=await fetch(API_BASE+"/api/dev/users?room="+encodeURIComponent(currentRoom)+"&sessionId="+encodeURIComponent(window.chatSessionId||""),{headers:{"Authorization":"Bearer "+devToken}});
     const data=await res.json();
+    if(res.status===401){
+      box.textContent="Developer access expired. Please enter the passkey again.";
+      invalidateDevAccess(data.error||"Developer access expired. Enter the passkey again.");
+      return;
+    }
     if(!res.ok){box.textContent=data.error||"Could not load users.";return}
     if(!data.users?.length){box.textContent="Nobody is connected.";return}
     box.innerHTML="";
