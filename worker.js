@@ -517,6 +517,14 @@ export class ChatRoom extends DurableObject {
       url.searchParams.get("verifiedDev") === "1" ||
       isDevToken(devToken);
 
+    let devGrantToken = "";
+    try {
+      const decodedDevToken = JSON.parse(atob(devToken));
+      if (decodedDevToken?.kind === "persistent-dev") {
+        devGrantToken = String(decodedDevToken.token || "");
+      }
+    } catch {}
+
     /*
      * IMPORTANT FIX:
      *
@@ -538,6 +546,7 @@ export class ChatRoom extends DurableObject {
       avatar,
       room,
       isDev,
+      devGrantToken,
       joinedAt: Date.now(),
       sessionId: crypto.randomUUID(),
       lastMessageAt: 0
